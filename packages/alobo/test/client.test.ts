@@ -37,6 +37,31 @@ describe("AloboClient", () => {
     const [row] = await new AloboClient(RUNTIME, fetchMock as typeof fetch).availability(["v"], 0, 1);
     expect(row!.courts).toEqual(["6", "CL5"]);
   });
+
+  it("reads fixed blocks per court and drops courts a window cuts through", async () => {
+    const fetchMock = async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/get_cores/")) {
+        return Response.json({ data: { cores: [{ id: "a", name: "A", setting: "fixed" }, { id: "b", name: "B", setting: "free" }] } });
+      }
+      if (url.includes("/get_core_types/")) {
+        return Response.json({
+          data: [
+            { id: "fixed", rangeTimeBooked: [{ dayOfWeek: "12345", startTime: 18, endTime: 20 }, { dayOfWeek: "12345", startTime: 20, endTime: 22 }] },
+            { id: "free", rangeTimeBooked: [] },
+          ],
+        });
+      }
+      return Response.json({ data: [{ branchInformation: { id: "v", name: "V" }, availableYard: [{ id: "a", name: "A" }, { id: "b", name: "B" }] }] });
+    };
+    const alobo = new AloboClient(RUNTIME, fetchMock as typeof fetch);
+    const blocks = await alobo.courtBlocks("v");
+    expect(blocks.courtTypes).toEqual({ a: "fixed" });
+    // Friday 27/11, Vietnam time
+    const at = (h: number) => Date.parse(`2026-11-27T${String(h).padStart(2, "0")}:00:00+07:00`);
+    expect((await alobo.availability(["v"], at(19), at(21), { v: blocks }))[0]!.courts).toEqual(["B"]);
+    expect((await alobo.availability(["v"], at(20), at(22), { v: blocks }))[0]!.courts).toEqual(["A", "B"]);
+  });
 });
 
 describe("isPickleballCourt", () => {

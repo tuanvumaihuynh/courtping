@@ -12,7 +12,7 @@
  */
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
-import { lastBookableDate } from "./booking.ts";
+import { type BookingRules, type CourtBlocks, lastBookableDate } from "./booking.ts";
 import { AloboClient, type AloboRuntime, bookingUrl, resolveVenue } from "./client.ts";
 import { AloboError } from "./errors.ts";
 import { fetchRuntime } from "./runtime.ts";
@@ -50,6 +50,33 @@ async function loadRuntime(refresh = false): Promise<AloboRuntime> {
   writeFileSync(tmp, JSON.stringify({ ...runtime, fetchedAt: Date.now() }), { mode: 0o600 });
   renameSync(tmp, RUNTIME_CACHE);
   return runtime;
+}
+
+const VENUE_TTL_MS = 24 * 3_600_000;
+const VENUE_CACHE = new URL("alobo-venues.json", CACHE_DIR);
+type VenueInfo = { rules: BookingRules; blocks: CourtBlocks; fetchedAt: number };
+
+/** Booking horizon and fixed blocks per venue; they change rarely, so cache them for a day. */
+async function venueInfo(alobo: AloboClient, ids: string[]): Promise<Record<string, VenueInfo>> {
+  let cache: Record<string, VenueInfo> = {};
+  try {
+    cache = JSON.parse(readFileSync(VENUE_CACHE, "utf8")) as Record<string, VenueInfo>;
+  } catch {
+    // missing or unreadable cache: fetch below
+  }
+  let changed = false;
+  for (const id of ids) {
+    if (cache[id] && Date.now() - cache[id].fetchedAt < VENUE_TTL_MS) continue;
+    cache[id] = { rules: await alobo.bookingRules(id), blocks: await alobo.courtBlocks(id), fetchedAt: Date.now() };
+    changed = true;
+  }
+  if (changed) {
+    mkdirSync(CACHE_DIR, { recursive: true });
+    const tmp = new URL("alobo-venues.json.tmp", CACHE_DIR);
+    writeFileSync(tmp, JSON.stringify(cache));
+    renameSync(tmp, VENUE_CACHE);
+  }
+  return cache;
 }
 
 /** A client whose key matches the live frontend, refreshing the cached key once if needed. */
@@ -141,13 +168,19 @@ async function availability(args: string[]) {
 
   const alobo = await client();
   // Alobo reports dates a venue does not take bookings for yet as free, so check each venue's horizon.
+  // Many venues sell evenings only in fixed blocks (18–20, 20–22); Alobo still lists 19–21 as free.
+  const info = await venueInfo(alobo, venueIds);
   const bookableUntil: Record<string, string | null> = {};
-  for (const id of venueIds) bookableUntil[id] = lastBookableDate(await alobo.bookingRules(id), Date.now());
+  const blocks: Record<string, CourtBlocks> = {};
+  for (const id of venueIds) {
+    bookableUntil[id] = lastBookableDate(info[id]!.rules, Date.now());
+    blocks[id] = info[id]!.blocks;
+  }
 
   const results = [];
   for (const span of spans) {
     const open = venueIds.filter((id) => bookableUntil[id] == null || span.date <= bookableUntil[id]!);
-    const rows = open.length ? await alobo.availability(open, span.start, span.end) : [];
+    const rows = open.length ? await alobo.availability(open, span.start, span.end, blocks) : [];
     results.push({
       date: span.date,
       from: vnTime(span.start),

@@ -41,17 +41,22 @@ node packages/alobo/src/cli.ts availability --venue an-khanh --venue sport_hoc_v
 - A venue missing from `venues` and from `notOpenYet` had no court free for the whole duration.
 - `venues` returns badminton venues (`sport: 2`) and multi-sport venues (`sport: 8`). A multi-sport venue
   may have no badminton court; check with `courts` (`setting` is `san_thuong` or `cau_long` for badminton).
+- Many venues sell evenings only in fixed blocks, often 18–20 and 20–22. Alobo still lists 19–21 as free
+  there; `availability` drops such courts, so a window that cuts a block shows no venue. Try block-aligned
+  times when nothing turns up.
 - Pickleball and other non-badminton courts are filtered out of `availability`. `courts` shows them with `setting: "pickleball"`.
 - `active: false` venues are hidden unless `--include-inactive` is passed; they cannot be booked.
 
 ## Limits
 
-- `availability` makes one request per venue (booking horizon) plus one per time window, spaced 1 s apart,
-  with a hard cap of 40 windows per call. Use `--step 60` and few dates.
+- `availability` makes three requests per venue (booking horizon, courts, fixed blocks; cached for a day)
+  plus one per time window, spaced 1 s apart, with a hard cap of 40 windows per call. Use `--step 60` and
+  few dates.
 - On `rate_limited`, `http_error` (401/403), or any other error, stop and report it; do not retry in a loop.
 - `frontend_changed` is handled by refreshing the cached key once. If `fetch-runtime` fails, Alobo changed
   its web bundle and `packages/alobo/src/runtime.ts` needs updating.
 - Only the endpoints above are used. Never call booking, payment, or account endpoints.
 
-The runtime key is cached in `.cache/alobo-runtime.json` at the repo root (gitignored) for 6 hours.
+The runtime key is cached in `.cache/alobo-runtime.json` at the repo root (gitignored) for 6 hours, and
+venue horizons and fixed blocks in `.cache/alobo-venues.json` for a day.
 Delete `.cache/` to clear it.

@@ -1,4 +1,4 @@
-import type { Availability, BookingRules } from "@courtping/alobo";
+import type { Availability, BookingRules, CourtBlocks } from "@courtping/alobo";
 import type { SlotMessage } from "./telegram.ts";
 
 export interface Session {
@@ -66,8 +66,8 @@ export interface State {
   seen: Record<string, number>;
   blockedUntil: number | null;
   error: { code: string; since: number } | null;
-  /** Per-venue booking horizon, name and address, refreshed daily. */
-  rules?: Record<string, BookingRules & { name?: string; address?: string; fetchedAt: number }>;
+  /** Per-venue booking horizon, name, address and fixed blocks, refreshed daily. */
+  rules?: Record<string, BookingRules & { name?: string; address?: string; blocks?: CourtBlocks; fetchedAt: number }>;
   /** Every slot free at the last successful check, announced or not. Read by /slots. */
   free?: Match[];
   lastRun?: { at: number; ok: boolean; windows: number; requests: number };

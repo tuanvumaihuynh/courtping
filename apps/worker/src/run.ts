@@ -15,6 +15,8 @@ import type { Config, Env, Match, SentMessage, State } from "./types.ts";
 export const MAX_WINDOWS = 40;
 const SUBREQUEST_BUDGET = 45;
 const RULES_TTL_MS = 24 * 3_600_000;
+/** get_branch, get_cores and get_core_types. */
+const REQUESTS_PER_VENUE = 3;
 const DEFAULT_BACKOFF_HOURS = 1;
 /** Shortest pause after a 429 whose reset time Alobo told us, so a busy window is not hit again at once. */
 const MIN_RATE_LIMIT_PAUSE_MS = 5 * 60_000;
@@ -114,9 +116,14 @@ export async function run(env: Env, opts: RunOptions = {}): Promise<RunResult> {
 
     // Venues only take bookings a few days or until month end; Alobo still reports later dates as free.
     state.rules ??= {};
-    const stale = venueIds.filter((id) => !state.rules![id]?.name || !(now - state.rules![id]!.fetchedAt < RULES_TTL_MS));
-    for (const id of stale.slice(0, Math.max(0, SUBREQUEST_BUDGET - 1 - jobs.length))) {
-      state.rules[id] = { ...(await alobo.bookingRules(id)), fetchedAt: now };
+    // Many also sell evenings only in fixed blocks (18–20, 20–22) yet list 19–21 as free.
+    const stale = venueIds.filter((id) => {
+      const r = state.rules![id];
+      return !r?.name || !r.blocks || !(now - r.fetchedAt < RULES_TTL_MS);
+    });
+    const refreshable = Math.floor(Math.max(0, SUBREQUEST_BUDGET - 1 - jobs.length) / REQUESTS_PER_VENUE);
+    for (const id of stale.slice(0, refreshable)) {
+      state.rules[id] = { ...(await alobo.bookingRules(id)), blocks: await alobo.courtBlocks(id), fetchedAt: now };
     }
     state.rules = Object.fromEntries(Object.entries(state.rules).filter(([id]) => venueIds.includes(id)));
     const lastDay = new Map(venueIds.map((id) => [id, state.rules![id] ? lastBookableDate(state.rules![id], now) : null]));
@@ -131,7 +138,8 @@ export async function run(env: Env, opts: RunOptions = {}): Promise<RunResult> {
         return last == null || day <= last;
       });
       if (open.length === 0) continue;
-      for (const row of await alobo.availability(open, start, end)) {
+      const blocks = Object.fromEntries(open.map((id) => [id, state.rules![id]?.blocks]));
+      for (const row of await alobo.availability(open, start, end, blocks)) {
         if (row.courts.length < session.courts) continue;
         const key = `${row.venue.id}|${start}|${end}|${session.courts}`;
         current.add(key);

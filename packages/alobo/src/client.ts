@@ -1,4 +1,4 @@
-import type { BookingRules } from "./booking.ts";
+import { type BookingRules, blocksFor, type CourtBlocks, type FixedBlock, fitsBlocks } from "./booking.ts";
 import { AloboError } from "./errors.ts";
 import { type RateLimit, readRateLimit } from "./ratelimit.ts";
 
@@ -323,8 +323,33 @@ export class AloboClient {
       .sort((a, b) => a.name.localeCompare(b.name, "en", { numeric: true }));
   }
 
-  /** Venues with free courts for the whole [start, end) window (epoch ms). */
-  async availability(venueIds: string[], start: number, end: number): Promise<Availability[]> {
+  /** Which court types a venue sells only in fixed blocks (e.g. 18–20, 20–22), and which courts they cover. */
+  async courtBlocks(venueId: string): Promise<CourtBlocks> {
+    const courts = await this.courts(venueId);
+    const types = await this.call("GET", `get_core_types/${encodeURIComponent(venueId)}`);
+    if (!Array.isArray(types)) throw new AloboError("schema_changed", "court types response is not a list");
+    const blocks: Record<string, FixedBlock[]> = {};
+    for (const t of types as Array<{ id?: unknown; rangeTimeBooked?: unknown }>) {
+      if (typeof t?.id !== "string" || !Array.isArray(t.rangeTimeBooked)) continue;
+      const list = (t.rangeTimeBooked as Array<Record<string, unknown>>)
+        .map((r) => ({ days: String(r.dayOfWeek ?? ""), start: Number(r.startTime), end: Number(r.endTime) }))
+        .filter((b) => b.days && Number.isFinite(b.start) && Number.isFinite(b.end) && b.start < b.end);
+      if (list.length) blocks[t.id] = list;
+    }
+    const courtTypes = Object.fromEntries(courts.filter((c) => blocks[c.setting]).map((c) => [c.id, c.setting]));
+    return { courtTypes, blocks };
+  }
+
+  /**
+   * Venues with free courts for the whole [start, end) window (epoch ms). With `blocks`, courts whose
+   * fixed blocks the window cuts through are left out: Alobo lists them as free, but they cannot be booked so.
+   */
+  async availability(
+    venueIds: string[],
+    start: number,
+    end: number,
+    blocks: Record<string, CourtBlocks | undefined> = {},
+  ): Promise<Availability[]> {
     const data = await this.call("POST", "get_filtered_branch_booking_v2", {
       bookingType: "oneTime",
       types: [2],
@@ -348,6 +373,7 @@ export class AloboClient {
         // Multi-sport venues also list their other courts (basketball is 8); pickleball shares type 2.
         if (yard.yardType !== undefined && yard.yardType !== BADMINTON) continue;
         if (isPickleballCourt(yard)) continue;
+        if (!fitsBlocks(blocksFor(blocks[branch.id], yard.id), start, end)) continue;
         if (!courts.has(yard.id)) courts.set(yard.id, yard.shortName || yard.name || yard.id);
       }
       return {

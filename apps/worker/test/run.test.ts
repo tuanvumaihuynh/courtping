@@ -37,6 +37,7 @@ function setup() {
     courts: ["c1", "c2"],
     telegram: "ok" as "ok" | "down",
     bookingRules: { oneTimeBookingBefore: 7, oneTimeBookingEndMonth: false },
+    blocks: [] as Array<{ dayOfWeek: string; startTime: number; endTime: number }>,
   };
   const env: Env = {
     CONFIG: JSON.stringify(CONFIG),
@@ -71,6 +72,10 @@ function setup() {
     }
     if (scenario.alobo === "bad-key") return Response.json({ enc: true, iv: btoa("x".repeat(16)), data: btoa("y".repeat(32)) });
     if (url.includes("/get_branch/")) return Response.json(await encrypt(scenario.bookingRules));
+    if (url.includes("/get_cores/")) {
+      return Response.json(await encrypt({ cores: ["c1", "c2", "c3"].map((id) => ({ id, name: `Court ${id}`, setting: "san", status: 1 })) }));
+    }
+    if (url.includes("/get_core_types/")) return Response.json(await encrypt([{ id: "san", rangeTimeBooked: scenario.blocks }]));
 
     const body = JSON.parse(String(init?.body));
     expect(body.branchIds).toEqual(["sport_clb_cau_long_an_khanh"]);
@@ -257,6 +262,26 @@ describe("cron after jitter", () => {
   });
 });
 
+describe("fixed blocks", () => {
+  it("skips courts a window cuts through, and keeps whole blocks", async () => {
+    const t = setup();
+    t.scenario.blocks = [
+      { dayOfWeek: "12345", startTime: 17, endTime: 19 },
+      { dayOfWeek: "12345", startTime: 19, endTime: 21 },
+    ];
+    await t.tick();
+    expect(t.sent).toHaveLength(0); // 18–20 cuts both blocks on Tuesday
+
+    const u = setup();
+    u.scenario.blocks = [
+      { dayOfWeek: "12345", startTime: 18, endTime: 20 },
+      { dayOfWeek: "67", startTime: 17, endTime: 19 }, // weekend only
+    ];
+    await u.tick();
+    expect(u.sent).toHaveLength(1);
+  });
+});
+
 describe("cleanup", () => {
   const msgKeys = (kv: Map<string, string>) => [...kv.keys()].filter((k) => k.startsWith("msg:"));
 
@@ -322,7 +347,7 @@ describe("cleanup", () => {
     const pending: Promise<unknown>[] = [];
     await worker.scheduled({ cron: "30 * * * *", scheduledTime: NOW }, t.env, { waitUntil: (p) => void pending.push(p) });
     await Promise.all(pending);
-    expect(t.requests.filter((u) => u.includes("alobo")).length).toBe(3); // only the first check
+    expect(t.requests.filter((u) => u.includes("alobo")).length).toBe(5); // only the first check
   });
 });
 
