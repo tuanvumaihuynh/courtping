@@ -99,6 +99,8 @@ const positiveInt = (name: string, value: string | undefined, fallback?: number)
   return n;
 };
 
+const HCMC_CENTER = { lat: 10.7725, lng: 106.698 };
+
 async function venues(args: string[]) {
   const { values } = parseArgs({
     args,
@@ -111,11 +113,12 @@ async function venues(args: string[]) {
   });
   if (!values.query && !values.near) throw new UsageError("give --query, --near, or both");
   const near = values.near ? usage(() => parseLatLng(values.near!)) : undefined;
-  const radiusKm = values.radius === undefined ? 5 : Number(values.radius);
+  // Alobo only searches by location, so a name search scans the city around Ben Thanh Market.
+  const radiusKm = values.radius === undefined ? (near ? 5 : 30) : Number(values.radius);
   if (!Number.isFinite(radiusKm) || radiusKm <= 0) throw new UsageError("--radius must be a positive number");
 
   const alobo = await client();
-  const results = searchVenues(await alobo.catalog(), {
+  const results = searchVenues(await alobo.nearby(near ?? HCMC_CENTER, radiusKm), {
     query: values.query,
     near,
     radiusKm,

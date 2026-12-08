@@ -4,6 +4,10 @@ import { type RateLimit, readRateLimit } from "./ratelimit.ts";
 
 export const WEB_URL = "https://datlich.alobo.vn";
 export const API_URL = "https://user-global.alobo.vn";
+/** Venue search. Alobo replaced the old `branches` catalog with this paged, location-based endpoint. */
+const NEARBY_URL = "https://user-api-new.alobo.vn/api/v1/public/branch/nearby";
+const NEARBY_PAGE_SIZE = 200;
+const NEARBY_MAX_PAGES = 10;
 
 /** Headers desktop Chrome sends with every request. Update the version now and then. */
 export const BROWSER_HEADERS: Readonly<Record<string, string>> = {
@@ -62,12 +66,35 @@ export interface CatalogVenue {
   name: string;
   address: string;
   sport: number | null;
+  /** Sports a multi-sport venue offers, when Alobo lists them. */
+  subSports: number[] | null;
   active: boolean;
   lat: number | null;
   lng: number | null;
   /** Opening hours as decimal hours, e.g. 5.5 = 05:30. */
   opensAt: number | null;
   closesAt: number | null;
+}
+
+const num = (v: unknown) => (v === null || v === undefined || v === "" ? null : Number.isFinite(Number(v)) ? Number(v) : null);
+
+function toCatalogVenue(b: Record<string, unknown>): CatalogVenue[] {
+  if (typeof b.id !== "string") return [];
+  const loc = (b.location ?? {}) as Record<string, unknown>;
+  return [
+    {
+      id: b.id,
+      name: String(b.name ?? b.id),
+      address: String(b.address ?? ""),
+      sport: num(b.type),
+      subSports: Array.isArray(b.subTypes) ? b.subTypes.map(Number) : null,
+      active: num(b.status) === 1,
+      lat: num(loc._latitude ?? loc.latitude),
+      lng: num(loc._longitude ?? loc.longitude),
+      opensAt: num(b.morningStartWorkingTime),
+      closesAt: num(b.afternoonEndWorkingTime),
+    },
+  ];
 }
 
 export interface Court {
@@ -192,7 +219,12 @@ export class AloboClient {
     }
   }
 
-  private async call(method: "GET" | "POST", endpoint: string, body?: unknown): Promise<unknown> {
+  private async call(
+    method: "GET" | "POST",
+    endpoint: string,
+    body?: unknown,
+    url = `${API_URL}/v2/user/branch/${endpoint}`,
+  ): Promise<unknown> {
     const bucket = endpoint.split("/")[0]!;
     let res: Response | undefined;
     for (let attempt = 0; ; attempt++) {
@@ -217,7 +249,7 @@ export class AloboClient {
       if (body !== undefined) headers["Content-Type"] = "application/json; charset=utf-8";
 
       try {
-        res = await this.fetchFn(`${API_URL}/v2/user/branch/${endpoint}`, {
+        res = await this.fetchFn(url, {
           method,
           headers,
           body: body === undefined ? undefined : JSON.stringify(body),
@@ -269,28 +301,23 @@ export class AloboClient {
     }
   }
 
-  /** Every venue in the catalog, all sports and statuses. One request (~3000 rows). */
-  async catalog(): Promise<CatalogVenue[]> {
-    const data = (await this.call("GET", "branches")) as { branches?: unknown };
-    if (!Array.isArray(data?.branches)) throw new AloboError("schema_changed", "branches response has no list");
-    return (data.branches as Array<Record<string, unknown>>).flatMap((b): CatalogVenue[] => {
-      if (typeof b.id !== "string") return [];
-      const loc = (b.location ?? {}) as Record<string, unknown>;
-      const num = (v: unknown) => (v === null || v === undefined || v === "" ? null : Number.isFinite(Number(v)) ? Number(v) : null);
-      return [
-        {
-          id: b.id,
-          name: String(b.name ?? b.id),
-          address: String(b.address ?? ""),
-          sport: num(b.type),
-          active: num(b.status) === 1,
-          lat: num(loc._latitude ?? loc.latitude),
-          lng: num(loc._longitude ?? loc.longitude),
-          opensAt: num(b.morningStartWorkingTime),
-          closesAt: num(b.afternoonEndWorkingTime),
-        },
-      ];
-    });
+  /** Venues of all sports and statuses within `radiusKm` of `near`, nearest first. One request per 200 venues. */
+  async nearby(near: { lat: number; lng: number }, radiusKm: number): Promise<CatalogVenue[]> {
+    const out: CatalogVenue[] = [];
+    for (let page = 1; page <= NEARBY_MAX_PAGES; page++) {
+      const query = new URLSearchParams({
+        lat: String(near.lat),
+        lng: String(near.lng),
+        radius: String(radiusKm),
+        page: String(page),
+        perPage: String(NEARBY_PAGE_SIZE),
+      });
+      const data = await this.call("GET", "nearby", undefined, `${NEARBY_URL}?${query}`);
+      if (!Array.isArray(data)) throw new AloboError("schema_changed", "nearby response has no list");
+      out.push(...(data as Array<Record<string, unknown>>).flatMap(toCatalogVenue));
+      if (data.length < NEARBY_PAGE_SIZE) break;
+    }
+    return out;
   }
 
   /** How far ahead the venue takes one-time bookings. */
