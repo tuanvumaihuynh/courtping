@@ -3,7 +3,7 @@ import type { CatalogVenue } from "../src/client.ts";
 import { fold, parseLatLng, searchVenues, vnTime, windows } from "../src/search.ts";
 
 const venue = (id: string, name: string, address: string, lat: number, lng: number, extra: Partial<CatalogVenue> = {}): CatalogVenue => ({
-  id, name, address, sport: 2, active: true, lat, lng, opensAt: 5, closesAt: 23, ...extra,
+  id, name, address, sport: 2, subSports: null, active: true, lat, lng, opensAt: 5, closesAt: 23, ...extra,
 });
 
 const CATALOG = [
@@ -12,6 +12,7 @@ const CATALOG = [
   venue("c", "Lavie Q2", "40 Lương Định Của, An Khánh", 10.786, 106.731, { active: false }),
   venue("p", "Pickleball Only", "An Khánh", 10.786, 106.731, { sport: 7 }),
   venue("m", "Railway Đầu Máy", "1115 Hoàng Sa, Quận 3", 10.95, 106.6, { sport: 8 }),
+  venue("k", "Pickleball và Tennis", "An Khánh", 10.786, 106.731, { sport: 8, subSports: [5, 3] }),
   venue("h", "Sân Hà Nội", "Hoài Đức, Hà Nội", 21.03, 105.75),
   venue("b", "The B Ung Văn Khiêm - Badminton", "155 Ung Văn Khiêm, Bình Thạnh", 10.95, 106.6),
   venue("v", "Câu Lạc Bộ Thể Thao Viettel", "Bình Thạnh", 10.95, 106.6),

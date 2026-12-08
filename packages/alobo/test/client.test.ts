@@ -64,6 +64,23 @@ describe("AloboClient", () => {
   });
 });
 
+describe("AloboClient.nearby", () => {
+  it("pages through the nearby endpoint and maps venues", async () => {
+    const urls: string[] = [];
+    const row = (i: number) => ({ id: `v${i}`, name: `V${i}`, address: "A", type: 8, subTypes: [2, 5], status: 1, location: { latitude: 10.8, longitude: 106.7 } });
+    const fetchMock = async (input: RequestInfo | URL) => {
+      urls.push(String(input));
+      const page = Number(new URL(String(input)).searchParams.get("page"));
+      return Response.json({ data: Array.from({ length: page === 1 ? 200 : 3 }, (_, i) => row(page * 1000 + i)) });
+    };
+    const venues = await new AloboClient(RUNTIME, fetchMock as typeof fetch, { sleep: async () => {} }).nearby({ lat: 10.8, lng: 106.7 }, 3);
+    expect(urls).toHaveLength(2);
+    expect(urls[0]).toMatch(/^https:\/\/user-api-new\.alobo\.vn\/api\/v1\/public\/branch\/nearby\?lat=10\.8&lng=106\.7&radius=3&page=1&perPage=200$/);
+    expect(venues).toHaveLength(203);
+    expect(venues[0]).toMatchObject({ id: "v1000", sport: 8, subSports: [2, 5], active: true, lat: 10.8, lng: 106.7 });
+  });
+});
+
 describe("isPickleballCourt", () => {
   it.each([
     [{ name: "Pickleball 2", shortName: "PK2" }, true],

@@ -45,7 +45,9 @@ export function searchVenues(catalog: CatalogVenue[], q: VenueQuery): VenueResul
   const words = q.query ? tokens(q.query) : [];
   const results: VenueResult[] = [];
   for (const venue of catalog) {
-    if ((venue.sport !== BADMINTON && venue.sport !== MULTI_SPORT) || (!venue.active && !q.includeInactive)) continue;
+    const badminton =
+      venue.sport === BADMINTON || (venue.sport === MULTI_SPORT && (venue.subSports === null || venue.subSports.includes(BADMINTON)));
+    if (!badminton || (!venue.active && !q.includeInactive)) continue;
     if (words.length && !matchesWords(tokens(`${venue.name} ${venue.address}`), words)) continue;
     if (q.near) {
       if (venue.lat === null || venue.lng === null) continue;

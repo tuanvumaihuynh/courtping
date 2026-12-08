@@ -17,7 +17,8 @@ node packages/alobo/src/cli.ts availability --venue an-khanh --venue sport_hoc_v
 ```
 
 `--query` matches every word against name and address, accents optional. `--near` takes `LAT,LNG`;
-`--radius` defaults to 5 km. Venue arguments accept an ID (`sport_...`) or an alias from
+`--radius` defaults to 5 km. Alobo only searches by location, so `--query` without `--near` scans 30 km
+around Ben Thanh Market (Ho Chi Minh City); pass `--near` for venues elsewhere. Venue arguments accept an ID (`sport_...`) or an alias from
 `VENUE_ALIASES` in `packages/alobo/src/client.ts`.
 
 ## Workflow
@@ -39,8 +40,8 @@ node packages/alobo/src/cli.ts availability --venue an-khanh --venue sport_hoc_v
   of the current month. `bookableUntil` gives each venue's last bookable date, and `notOpenYet` lists the
   venues a window skipped for that reason. Say "not open for booking yet" for those, not "fully booked".
 - A venue missing from `venues` and from `notOpenYet` had no court free for the whole duration.
-- `venues` returns badminton venues (`sport: 2`) and multi-sport venues (`sport: 8`). A multi-sport venue
-  may have no badminton court; check with `courts` (`setting` is `san_thuong` or `cau_long` for badminton).
+- `venues` returns badminton venues (`sport: 2`) and multi-sport venues (`sport: 8`) whose `subSports`
+  include badminton or are not listed. A multi-sport venue may still have no badminton court; check with `courts` (`setting` is `san_thuong` or `cau_long` for badminton).
 - Many venues sell evenings only in fixed blocks, often 18–20 and 20–22. Alobo still lists 19–21 as free
   there; `availability` drops such courts, so a window that cuts a block shows no venue. Try block-aligned
   times when nothing turns up.
